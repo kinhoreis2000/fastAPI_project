@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Optional, List
 from fastapi import FastAPI, HTTPException, Response, status, Depends
 from fastapi.params import Body  # To take the content from the request
 from fastapi.params import Path  # To take the Path from the request
@@ -8,19 +8,13 @@ import psycopg2
 from sqlalchemy.orm import Session
 from psycopg2.extras import RealDictCursor
 import time
-from . import models
+from . import models, schemas, utils
 from .database import engine, get_db
 
 
 models.Base.metadata.create_all(bind=engine)
 app = FastAPI()
 # @ signfica que ele tá memorizando a função abaixo e nesse caso convertendo para http method usando get.
-
-
-class Post(BaseModel):
-    title: str
-    content: str
-    published: bool = True
 
 
 while True:
@@ -37,23 +31,23 @@ while True:
         time.sleep(2)
 
 
-@app.get("/posts")
-async def get_posts(post: Post, db: Session = Depends(get_db)):
+@app.get("/posts", response_model=List[schemas.Post])
+async def get_posts(db: Session = Depends(get_db)):
     posts = db.query(models.Post).all()
-    return {"data": posts}
+    return posts
 
 
-@app.post("/posts", status_code=status.HTTP_201_CREATED)
-async def create_posts(post: Post, db: Session = Depends(get_db)):
+@app.post("/posts", status_code=status.HTTP_201_CREATED, response_model=schemas.Post)
+async def create_posts(post: schemas.PostCreate, db: Session = Depends(get_db)):
 
     new_post = models.Post(**post.dict())
     db.add(new_post)
     db.commit()
     db.refresh(new_post)
-    return {"data": new_post}
+    return new_post
 
 
-@app.get("/posts/{id}")
+@app.get("/posts/{id}", response_model=schemas.Post)
 def get_post_by_id(id: int, db: Session = Depends(get_db)):
     post = db.query(models.Post).filter(models.Post.id == id).first()
 
@@ -77,8 +71,8 @@ def delete_post_by_id(id: int, db: Session = Depends(get_db)):
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@app.put("/posts/{id}", status_code=status.HTTP_202_ACCEPTED)
-def update_post(id: int, post: Post, db: Session = Depends(get_db)):
+@app.put("/posts/{id}", status_code=status.HTTP_202_ACCEPTED, response_model=schemas.Post)
+def update_post(id: int, post: schemas.PostCreate, db: Session = Depends(get_db)):
     updated_post = db.query(models.Post).filter(models.Post.id == id)
 
     if updated_post.first() == None:
@@ -87,4 +81,20 @@ def update_post(id: int, post: Post, db: Session = Depends(get_db)):
 
     updated_post.update(post.dict(), synchronize_session=False)
     db.commit()
-    return {"message": updated_post.first()}
+    return updated_post.first()
+
+
+@app.post("/users", status_code=status.HTTP_201_CREATED, response_model=schemas.UserOut)
+def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
+
+    # hash the password - user.password
+    hashed_password = utils.hash(user.password)
+    user.password = hashed_password
+
+    new_user = models.User(**user.dict())
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    return new_user
+
+
